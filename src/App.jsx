@@ -101,10 +101,11 @@ function Ecosystem({ running, speed, resetKey, feedSignal, saveSignal, knowledge
 
     function buildCell(cell) {
       const group = new THREE.Group();
-      const geneColor = new THREE.Color().setHSL(.46 + (cell.dna.hue-.5)*.45, .7, .58);
+      const dnaTint = new THREE.Color().setHSL(.46 + (cell.dna.hue-.5)*.45, .7, .58);
+      const geneColor = new THREE.Color(0xff990d).lerp(dnaTint, .16);
       const shell = new THREE.Mesh(sphereGeo, new THREE.MeshPhysicalMaterial({
-        color: geneColor, roughness: .22, metalness: .04,
-        transparent: true, opacity: .72, clearcoat: .65, clearcoatRoughness: .12,
+        color: geneColor, roughness: .28, metalness: .02,
+        transparent: true, opacity: .86, clearcoat: .82, clearcoatRoughness: .1,
         emissive: geneColor.clone().multiplyScalar(.06)
       }));
       shell.scale.set(.85 + cell.dna.speed * .3, .82 + cell.dna.tolerance * .22, .84 + cell.dna.defense * .12); group.add(shell);
@@ -115,19 +116,31 @@ function Ecosystem({ running, speed, resetKey, feedSignal, saveSignal, knowledge
       inner.scale.set(.58, .57, .52); group.add(inner);
       const nucleus = new THREE.Mesh(new THREE.SphereGeometry(.22, 24, 20),
         new THREE.MeshPhysicalMaterial({ color: 0x9b83ff, emissive: 0x332077, emissiveIntensity: .5, roughness: .2 }));
-      nucleus.position.set(.12, -.03, .45); group.add(nucleus);
+      nucleus.position.set(.12, -.03, -.32); group.add(nucleus);
       for(let strand=0;strand<2;strand++){
         const points=[];for(let step=0;step<=48;step++){const t=step/48,angle=t*Math.PI*5+strand*Math.PI;points.push(new THREE.Vector3(Math.cos(angle)*.105,Math.sin(angle)*.105,(t-.5)*.42));}
-        const dnaGeo=new THREE.BufferGeometry().setFromPoints(points);const dnaLine=new THREE.Line(dnaGeo,new THREE.LineBasicMaterial({color:strand?0xff91e4:0x93f4ff,transparent:true,opacity:.8}));dnaLine.position.set(-.12,.12,.12);group.add(dnaLine);
+        const dnaGeo=new THREE.BufferGeometry().setFromPoints(points);const dnaLine=new THREE.Line(dnaGeo,new THREE.LineBasicMaterial({color:strand?0xff91e4:0x93f4ff,transparent:true,opacity:.58}));dnaLine.position.set(-.12,.12,-.35);group.add(dnaLine);
       }
-      // Tiny membrane pearls add a living, organic silhouette.
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 7) * Math.PI * 2;
-        const pearl = new THREE.Mesh(new THREE.SphereGeometry(.105, 14, 12),
-          new THREE.MeshStandardMaterial({ color: 0x8cf7ef, roughness: .2, emissive: 0x145b61 }));
-        pearl.position.set(Math.cos(a) * .83, Math.sin(a) * .62, Math.sin(a * 2) * .2);
-        group.add(pearl);
+      const feature = (radius, color, x, y, z, scale, material = null) => {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 18, 14), material || new THREE.MeshStandardMaterial({color,roughness:.28,metalness:.01}));
+        mesh.position.set(x,y,z);mesh.scale.set(...scale);group.add(mesh);return mesh;
+      };
+      const eyeWhite = new THREE.MeshBasicMaterial({color:0xfff9ef});
+      const pupil = new THREE.MeshBasicMaterial({color:0x101820});
+      const glint = new THREE.MeshBasicMaterial({color:0xffffff});
+      for(const side of [-1,1]){
+        feature(.17,0,side*.25,.2,.735,[.78,1.2,.48],eyeWhite);
+        feature(.105,0,side*.275,.19,.807,[.8,1.08,.52],pupil);
+        feature(.042,0,side*.3,.245,.852,[.8,1, .5],glint);
+        feature(.115,0,side*.43,-.16,.69,[1.25,.72,.32],new THREE.MeshBasicMaterial({color:0xff6d8e,transparent:true,opacity:.88}));
       }
+      const smileCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(-.105,-.19,.84),new THREE.Vector3(-.035,-.255,.87),new THREE.Vector3(.04,-.255,.87),new THREE.Vector3(.105,-.19,.84)]);
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(smileCurve,16,.018,6,false),new THREE.MeshBasicMaterial({color:0x55240e})));
+      const antennaStem = new THREE.CatmullRomCurve3([new THREE.Vector3(0,.68,.02),new THREE.Vector3(-.04,.9,.02),new THREE.Vector3(.01,1.05,.02)]);
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(antennaStem,10,.035,7,false),new THREE.MeshStandardMaterial({color:0xc96308,roughness:.4})));
+      feature(.13,0,-.09,1.08,.02,[.7,1.45,.62],new THREE.MeshStandardMaterial({color:0xffb51b,roughness:.28})).rotation.z=-.55;
+      feature(.11,0,.08,1.12,.02,[.72,1.35,.62],new THREE.MeshStandardMaterial({color:0xffa10f,roughness:.28})).rotation.z=.6;
+      for(const side of [-1,1])feature(.13,0,side*.77,-.12,.02,[.72,1.65,.72],new THREE.MeshStandardMaterial({color:geneColor,roughness:.3})).rotation.z=side*.35;
       group.scale.setScalar(cell.size);
       group.userData.cellId = cell.id;
       cellGroup.add(group);
@@ -375,8 +388,8 @@ function Ecosystem({ running, speed, resetKey, feedSignal, saveSignal, knowledge
         shell.material.opacity = .58 + cell.energy * .32;
         const signalStrength = clamp(((cell.communicatingUntil || 0) - sim.elapsed) / 2.1, 0, 1);
         const signalTint = cell.communicationTint === "pink" ? signalPink : signalBlue;
-        shell.material.color.copy(entry.geneColor).lerp(signalTint, signalStrength * .72);
-        shell.material.emissive.copy(signalTint).multiplyScalar(signalStrength * .32 + .06);
+        shell.material.color.copy(entry.geneColor).lerp(signalTint, signalStrength * .18);
+        shell.material.emissive.copy(entry.geneColor).multiplyScalar(signalStrength * .1 + .06);
         inner.scale.setScalar(.52 + Math.sin(cell.phase * 1.3) * .035);
       }
       for (const [id, entry] of cellMeshes) {
