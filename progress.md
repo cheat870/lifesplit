@@ -15,3 +15,5 @@ Original prompt: # CODEX TASK: LifeSplit 3D Natural World Map — upgrade the ex
 - Added movement tests for food/escape priorities, pathfinding and solid obstacles, collision, slope capability, aquatic movement and energy/stamina cost, terrestrial water boundaries/terrain height, progress toward food, and movement modes.
 - Updated LifeSplit to an immortal single-species model: legacy saved organisms are revived and normalized, health/energy/hydration recover with nonzero floors, aging/environmental stress cannot remove cells, predator damage/spawns and detritus/decomposition are disabled, and death UI/animation/counters are removed.
 - Added tests covering shared species identity across DNA variants and indefinite vital recovery for an old, depleted legacy organism.
+- Added organism-to-organism separation steering/collision and open-area offspring placement so crowded cells spread out instead of overlapping.
+- Added tests for pair separation under a shared destination and spawn spacing around nearby cells; current test suite passes.

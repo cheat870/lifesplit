@@ -5,7 +5,7 @@ import { makeCell, inheritDNA, remember, clamp, rand, createWord, createSignal, 
 import { syncWorld, learnFromInternet } from "./services/api.js";
 import { BIOME_COLORS, sampleWorld } from "./world.js";
 import { createNaturalWorld } from "./world3d.js";
-import { chooseAutonomousGoal, findPathAStar, advanceMovement, createObstacleIndex, createMovementProfile, WATER_BIOMES } from "./movement.js";
+import { chooseAutonomousGoal, findPathAStar, advanceMovement, createObstacleIndex, createMovementProfile, findSpawnPosition, WATER_BIOMES } from "./movement.js";
 
 function readWorldSettings(){try{return JSON.parse(localStorage.getItem("lifeform-world-v2"))?.settings||{};}catch{return {};}}
 function stripLegacyMortality(simulation){const{deaths,predation,meanLifespan,lifeSamples,predators,...immortalState}=simulation;return immortalState;}
@@ -295,7 +295,8 @@ function Ecosystem({ running, speed, resetKey, feedSignal, saveSignal, knowledge
             cell.thinkTimer = goal.recalcSeconds || rand(2.5, 5.5) / (.8 + cell.dna.intelligence * .4);
           }
           const nearbyObstacles=obstacleIndex.nearby(cell.x,cell.z,2.8);
-          advanceMovement(cell,effective,{destination:cell.destination,sample:(x,z)=>worldMap.sample(x,z,controls.weather),obstacles:nearbyObstacles,size:controls.worldSize,behavior:cell.action});
+          const nearbyOrganisms=organismIndex.nearby(cell.x,cell.z,2.5);
+          advanceMovement(cell,effective,{destination:cell.destination,sample:(x,z)=>worldMap.sample(x,z,controls.weather),obstacles:nearbyObstacles,organisms:nearbyOrganisms,size:controls.worldSize,behavior:cell.action});
           if(cell.blockedTime>.42){cell.thinkTimer=Math.min(cell.thinkTimer,.18);cell.navigation=null;}
           if(cell.role === "Producer"){cell.producerTimer=(cell.producerTimer||0)+effective;if(cell.producerTimer>8&&sim.nutrients.length<28){cell.producerTimer=0;const x=cell.x+rand(-.7,.7),z=cell.z+rand(-.7,.7),tile=worldMap.sample(x,z,controls.weather);sim.nutrients.push({id:`plant-${cell.id}-${Math.floor(sim.elapsed)}`,x,y:tile.height+.3,z,age:0,kind:"flora",biome:tile.biome});}}
         }
@@ -331,11 +332,12 @@ function Ecosystem({ running, speed, resetKey, feedSignal, saveSignal, knowledge
             cell.splitFlash = .65;
             cell.splitAt = rand(8, 12) / (.8 + cell.dna.speed * .3);
             cell.generation += 1;
-            const angle = rand(0, Math.PI * 2);
             const mate = cell.age > cell.splitAt && Math.random() < cell.dna.reproduction * .35 ? sim.cells.find(other=>other.id!==cell.id&&other.age>other.splitAt&&Math.hypot(cell.x-other.x,cell.y-other.y,cell.z-other.z)<2.2) : null;
             const inherited = inheritDNA(cell, mate);
             const changedTraits = inherited.mutationTraits || [];
-            const child = makeCell(sim.nextId++, cell.x + Math.cos(angle) * .7, cell.y + Math.sin(angle) * .7, cell.z + rand(-.25,.25), cell.generation, cell.id, inherited);
+            const child = makeCell(sim.nextId++, cell.x, cell.y, cell.z, cell.generation, cell.id, inherited);
+            const spawn=findSpawnPosition(cell,child.movementProfile,{sample:(x,z)=>worldMap.sample(x,z,controls.weather),size:controls.worldSize,obstacles:obstacleIndex.nearby(cell.x,cell.z,5),organisms:[...organismIndex.nearby(cell.x,cell.z,5),...newborns],seed:child.id});
+            child.x=spawn.x;child.z=spawn.z;child.y=WATER_BIOMES.has(spawn.tile.biome) ? .07 : spawn.tile.height+child.size*.52;child.facing=spawn.angle;child.vx=Math.cos(spawn.angle)*.22;child.vz=Math.sin(spawn.angle)*.22;
             child.birthProgress = 0;
             const inheritedLanguage = mutateVocabulary(cell.vocabulary, .12);
             child.vocabulary = inheritedLanguage.vocabulary;

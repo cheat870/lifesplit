@@ -78,3 +78,7 @@ All cells share one species identity while their DNA traits continue to mutate a
 
 
 
+
+## Organism spacing
+
+Cells now maintain personal space using neighbor-aware steering and collision checks, so they separate when crowded and avoid converging into the same point. Newborns search nearby suitable terrain for an open spawn location, accounting for other cells and solid world obstacles, and receive a small outward impulse after division.

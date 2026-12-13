@@ -75,6 +75,31 @@ export function createObstacleIndex(obstacles = [], cellSize = 2) {
   return { nearby(x,z,radius=2.5){const gx=Math.floor(x/cellSize),gz=Math.floor(z/cellSize),range=Math.ceil(radius/cellSize),found=[];for(let dz=-range;dz<=range;dz++)for(let dx=-range;dx<=range;dx++)found.push(...(buckets.get(`${gx+dx},${gz+dz}`)||[]));return found;} };
 }
 
+export function organismSpacing(a, b) {
+  return Math.max(.9, ((a.size || .5) + (b.size || .5)) * .88);
+}
+
+export function findSpawnPosition(origin, profile, { sample, size, obstacles = [], organisms = [], seed = 0 } = {}) {
+  const angleOffset = (seed * 2.3999632297) % (Math.PI * 2);
+  let best = null, bestClearance = -Infinity;
+  for (const radius of [1.15, 1.6, 2.2, 2.9, 3.7]) {
+    for (let index = 0; index < 16; index++) {
+      const angle = angleOffset + index * Math.PI / 8;
+      const point = { x: clamp(origin.x + Math.cos(angle) * radius, -size * .46, size * .46), z: clamp(origin.z + Math.sin(angle) * radius, -size * .46, size * .46) };
+      const tile = sample(point.x, point.z);
+      if (!canUseHabitat(tile, profile)) continue;
+      const treeClearance = obstacles.reduce((min, item) => Math.min(min, Math.hypot(point.x - item.x, point.z - item.z) - item.radius - .45), Infinity);
+      const organismClearance = organisms.reduce((min, item) => item.id === origin.id ? min : Math.min(min, Math.hypot(point.x - item.x, point.z - item.z) - organismSpacing({ size: .5 }, item)), Infinity);
+      const clearance = Math.min(treeClearance, organismClearance);
+      if (clearance > bestClearance) { bestClearance = clearance; best = { ...point, tile, angle, clearance }; }
+      if (clearance >= .05) return { ...point, tile, angle, clearance };
+    }
+  }
+  if (best) return best;
+  const angle = angleOffset, point = { x: clamp(origin.x + Math.cos(angle) * 1.2, -size * .46, size * .46), z: clamp(origin.z + Math.sin(angle) * 1.2, -size * .46, size * .46) };
+  return { ...point, tile: sample(point.x, point.z), angle, clearance: bestClearance };
+}
+
 class MinHeap {
   constructor(){this.values=[];}
   push(item){const a=this.values;a.push(item);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p].score<=item.score)break;a[i]=a[p];i=p;}a[i]=item;}
@@ -132,13 +157,14 @@ export function resolveMovementMode(cell, tile, speedRatio = 0) {
   return "walking";
 }
 
-export function advanceMovement(cell, dt, { destination, sample, obstacles = [], size, behavior = "Explore" }) {
+export function advanceMovement(cell, dt, { destination, sample, obstacles = [], organisms = [], size, behavior = "Explore" }) {
   const profile=cell.movementProfile||createMovementProfile(cell.dna),tile=sample(cell.x,cell.z),nav=cell.navigation;
   let target=destination||null;
   if(nav){if(nav.path?.length){while(nav.pathIndex<nav.path.length&&distance2D(cell,nav.path[nav.pathIndex])<.42)nav.pathIndex++;target=nav.path[nav.pathIndex]||null;}else target=null;}
   let ax=0,az=0;
   if(target){let dx=target.x-cell.x,dz=target.z-cell.z,d=Math.hypot(dx,dz)||1;ax+=dx/d;az+=dz/d;}
   for(const obstacle of obstacles){const dx=cell.x-obstacle.x,dz=cell.z-obstacle.z,d=Math.hypot(dx,dz),range=obstacle.radius+1.05;if(d>0&&d<range){const force=(range-d)/range;ax+=dx/d*force*2.6;az+=dz/d*force*2.6;}}
+  for(const other of organisms){if(other.id===cell.id)continue;let dx=cell.x-other.x,dz=cell.z-other.z,d=Math.hypot(dx,dz);if(d<.001){const angle=((Number(cell.id)||0)*2.3999632297+(Number(other.id)||1)*.754877666)% (Math.PI*2);dx=Math.cos(angle);dz=Math.sin(angle);d=1;}const gap=organismSpacing(cell,other),range=gap+1.1;if(d<range){const force=(range-d)/range;ax+=dx/d*force*3.4;az+=dz/d*force*3.4;}}
   const norm=Math.hypot(ax,az);if(norm>0){ax/=norm;az/=norm;}
   const arrived=target&&distance2D(cell,target)<.55;
   const resting=(behavior==="Rest"&&(!target||arrived))||(behavior==="Eat"&&arrived)||(behavior==="Communicate"&&target&&distance2D(cell,target)<1.1);
@@ -151,7 +177,8 @@ export function advanceMovement(cell, dt, { destination, sample, obstacles = [],
   const canEnter=canUseHabitat(nextTile,profile);
   const rise=Math.abs(nextTile.height-tile.height),maxRise=dt*(.7+profile.climbFactor*1.4)+.16;
   const blockedBy=obstacles.some(obstacle=>Math.hypot(nx-obstacle.x,nz-obstacle.z)<obstacle.radius+cell.size*.7);
-  if(!canEnter||rise>maxRise||blockedBy){cell.vx*=-.28;cell.vz*=-.28;cell.blockedTime=(cell.blockedTime||0)+dt;}else{cell.x=nx;cell.z=nz;cell.blockedTime=Math.max(0,(cell.blockedTime||0)-dt*2);}
+  const blockedByOrganism=organisms.some(other=>{if(other.id===cell.id)return false;const before=Math.hypot(cell.x-other.x,cell.z-other.z),after=Math.hypot(nx-other.x,nz-other.z),physicalGap=organismSpacing(cell,other)*.78;return after<physicalGap&&after<before;});
+  if(!canEnter||rise>maxRise||blockedBy||blockedByOrganism){cell.vx*=-.28;cell.vz*=-.28;cell.blockedTime=(cell.blockedTime||0)+dt;}else{cell.x=nx;cell.z=nz;cell.blockedTime=Math.max(0,(cell.blockedTime||0)-dt*2);}
   const surface=sample(cell.x,cell.z),inWater=WATER_BIOMES.has(surface.biome);
   cell.y=inWater?-.09+.16+Math.sin(cell.phase)*.075:surface.height+cell.size*.52;
   const moving=Math.hypot(cell.vx,cell.vz),ratio=clamp(moving/profile.maxSpeed,0,1);

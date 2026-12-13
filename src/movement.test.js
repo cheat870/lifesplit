@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeCell } from "./life.js";
-import { advanceMovement, chooseAutonomousGoal, createMovementProfile, findPathAStar, resolveMovementMode } from "./movement.js";
+import { advanceMovement, chooseAutonomousGoal, createMovementProfile, findPathAStar, findSpawnPosition, organismSpacing, resolveMovementMode } from "./movement.js";
 
 const flatLand=(x,z)=>({x,z,height:0,biome:"grassland",suitable:true,moisture:.65,water:.25,nutrient:.7,slope:0,temperature:22});
 
@@ -85,4 +85,22 @@ test("walking animation mode reflects velocity and crawling genes",()=>{
   assert.equal(resolveMovementMode(runner,flatLand(0,0),.9),"running");
   const crawler=makeCell(4,0,0,0,0,null,{diet:.5,mobility:.1,bodySize:.1});crawler.stamina=1;
   assert.equal(resolveMovementMode(crawler,flatLand(0,0),.8),"crawling");
+});
+
+test("nearby organisms steer away from overlaps and cannot converge through one another",()=>{
+  const dna={diet:.5,mobility:.8,speed:.7,acceleration:.8,climbing:.6},a=makeCell(21,-2,0,0,0,null,dna),b=makeCell(22,2,0,0,0,null,dna);
+  a.movementProfile=createMovementProfile(a.dna);b.movementProfile=createMovementProfile(b.dna);a.stamina=b.stamina=1;
+  for(let i=0;i<600;i++){
+    advanceMovement(a,.02,{destination:{x:0,z:0},sample:flatLand,organisms:[a,b],size:12,behavior:"Explore"});
+    advanceMovement(b,.02,{destination:{x:0,z:0},sample:flatLand,organisms:[a,b],size:12,behavior:"Explore"});
+  }
+  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>organismSpacing(a,b)*.7,"cells should not collapse into one position");
+});
+
+test("offspring spawn in an open patch with space from the parent and neighbors",()=>{
+  const profile=createMovementProfile({diet:.5,mobility:.8,speed:.5,climbing:.5}),parent={id:31,x:0,z:0,size:.65},nearby=[parent,{id:32,x:1.1,z:0,size:.65}];
+  const spawn=findSpawnPosition(parent,profile,{sample:flatLand,size:20,organisms:nearby,seed:33});
+  assert.ok(Math.hypot(spawn.x-parent.x,spawn.z-parent.z)>=1.1);
+  assert.ok(nearby.slice(1).every(other=>Math.hypot(spawn.x-other.x,spawn.z-other.z)>=.9));
+  assert.equal(spawn.tile.biome,"grassland");
 });
